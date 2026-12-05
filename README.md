@@ -2,6 +2,10 @@
 
 An animated Home Assistant dashboard card for a WaterFurnace 5 Series geothermal installation. The cabinet shows the compressor and blower operating independently, with the main domestic hot water tank to its left, two duct zones to its right, and the ground loop below.
 
+[Try the interactive demo](https://bryanbuck.github.io/waterfurnace-illustrated-card/demo.html) to switch between seven simulated operating conditions.
+
+![WaterFurnace in stage 1 heating with the first floor calling, airflow to both floors, and the desuperheater circulator running.](docs/images/waterfurnace-heating.png)
+
 This card is derived from [Heat Pump Flow Card by Xerolux](https://github.com/Xerolux/heatpump-flow-card), version 1.16.1 ([upstream commit](https://github.com/Xerolux/heatpump-flow-card/commit/2806dfee4e916ec8c20bb1ee90172616d33b4916)). Xerolux supplied the renderer, animated refrigerant circuit, tank, pump, pipe and zoom components. This adaptation adds the water-to-air layout, duct airflow, direct desuperheater plumbing and per-zone telemetry. Both projects use the [MIT license](LICENSE).
 
 ## Installation

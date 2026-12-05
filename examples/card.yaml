@@ -1,0 +1,30 @@
+type: custom:waterfurnace-illustrated-card
+title: WaterFurnace · geothermal
+# Substitute actual entity IDs from Developer Tools → States.
+sensors:
+  entering_water: sensor.example_entering_water
+  leaving_water: sensor.example_leaving_water
+  loop_flow: sensor.example_loop_gpm
+  loop_circulation:
+    entity: sensor.example_loop_gpm
+    above: 0
+  operating_mode: sensor.example_equipment_operating_mode
+  compressor: sensor.example_compressor_stage
+  # Optional refrigerant telemetry, using your actual entity IDs:
+  # ref_discharge_temp: sensor.example_discharge_temperature
+  # ref_condenser_temp: sensor.example_condenser_temperature
+  # ref_liquid_temp: sensor.example_liquid_line_temperature
+  # ref_suction_temp: sensor.example_suction_temperature
+  blower: binary_sensor.example_blower_running
+  electric_heat: binary_sensor.example_electric_heat_active
+  dhw_circulator: binary_sensor.example_desuperheater_pump
+  tank_temp: sensor.example_dhw_tank_temperature
+
+lower:
+  name: First floor
+  thermostat: climate.example_first_floor
+  # fan_status: binary_sensor.example_first_floor_fan
+upper:
+  name: Second floor
+  thermostat: climate.example_second_floor
+  # fan_status: binary_sensor.example_second_floor_fan

@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Geothermal flow card demo</title>
+<style>waterfurnace-illustrated-card{display:block;background:white;border-radius:16px;box-shadow:0 1px 6px #193e4a15}ha-card{display:block;background:white;border-radius:14px}body{font:16px system-ui;color:#162e36;background:#eef3f4;max-width:980px;margin:28px auto;padding:0 10px}label{display:grid;gap:6px;margin-bottom:14px}select{font:inherit;padding:8px;max-width:100%}</style>
+<label>Simulated operating condition<select id="scenario">
+<option value="lower">First floor calling · both floors receive air</option>
+<option value="cool">Stage 2 cooling · first floor calling</option>
+<option value="upper">Second floor calling · first-floor position unknown</option>
+<option value="fan">Blower only · neither thermostat calling</option>
+<option value="idle">System idle · second-floor damper open</option>
+<option value="aux">Electric heat only · compressor off</option>
+<option value="unknown">Blower feedback unavailable</option>
+</select></label><waterfurnace-illustrated-card id="card"></waterfurnace-illustrated-card>
+<script src="./dist/waterfurnace-illustrated-card.js"></script>
+<script>
+const card=document.getElementById('card'), select=document.getElementById('scenario');
+const sensors={entering_water:'sensor.enter', leaving_water:'sensor.leave',loop_flow:'sensor.flow',loop_circulation:{entity:'sensor.flow',above:0},operating_mode:'sensor.mode',compressor:'sensor.stage',blower:'binary_sensor.blower',electric_heat:'binary_sensor.strips',dhw_circulator:'binary_sensor.dhw',tank_temp:'sensor.tank',ref_discharge_temp:'sensor.discharge',ref_condenser_temp:'sensor.condenser',ref_liquid_temp:'sensor.liquid',ref_suction_temp:'sensor.suction'};
+card.setConfig({sensors, lower:{thermostat:'climate.lower',fan_status:'binary_sensor.lower_fan'},upper:{thermostat:'climate.upper',fan_status:'binary_sensor.upper_fan'}});
+function update() {
+  const s=select.value, compressor=['lower','upper','unknown','cool'].includes(s);
+  const temp=(state,unit)=>({state:String(state),attributes:{unit_of_measurement:unit}});
+  const flag=value=>({state:value?'on':'off',attributes:{}});
+  const thermostat=(current,target,call)=>({state:'heat',attributes:{current_temperature:current,temperature:target,hvac_action:call}});
+  card.hass={config:{unit_system:{temperature:'°F'}},states:{
+    'sensor.discharge':temp(compressor?151:71,'°F'),'sensor.condenser':temp(compressor?105:70,'°F'),'sensor.liquid':temp(compressor?96:70,'°F'),'sensor.suction':temp(compressor?45:69,'°F'),
+    'sensor.enter':temp(s==='cool'?74:47,'°F'),'sensor.leave':temp(s==='cool'?80:compressor?42:47,'°F'),'sensor.flow':temp(compressor?8.4:0,'GPM'),
+    'sensor.tank':temp(115,'°F'),'sensor.stage':temp(s==='cool'?'Stage 2':compressor?'Stage 1':'Off',''),
+    'sensor.mode':temp(s==='cool'?'Cooling':compressor?'Heating':s==='aux'?'Electric heat':s==='fan'?'Fan only':'Idle',''),
+    'binary_sensor.blower':s==='unknown'?{state:'unavailable',attributes:{}}:flag(s!=='idle'),
+    'binary_sensor.lower_fan':flag(['lower','aux','cool','unknown'].includes(s)),
+    'binary_sensor.upper_fan':flag(s==='upper'),
+    'binary_sensor.dhw':flag(s==='lower'),'binary_sensor.strips':flag(s==='aux'),
+    'climate.lower':thermostat(s==='cool'?76:69,s==='cool'?74:70,s==='cool'?'cooling':['lower','aux','unknown'].includes(s)?'heating':'idle'),
+    'climate.upper':thermostat(68, s==='upper'?70:68,s==='upper'?'heating':'idle')
+  }};
+}
+select.addEventListener('change',update);update();
+</script></html>

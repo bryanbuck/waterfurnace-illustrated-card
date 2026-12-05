@@ -1,3 +1,26 @@
+/*! WaterFurnace Illustrated 0.1.0 | Based on Xerolux/heatpump-flow-card v1.16.1
+MIT License
+
+Copyright (c) 2026 Xerolux
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
 /*!
  * heatpump-flow-card
  * An animated hydraulic scheme for Home Assistant: heat pump, buffer tank,
@@ -10,37 +33,17 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.16.1";
+const CARD_VERSION = "0.1.0";
 
 console.info(
-  `%c HEATPUMP-FLOW-CARD %c v${CARD_VERSION} `,
+  `%c WATERFURNACE ILLUSTRATED %c v${CARD_VERSION} `,
   "color:#fff;background:#0369a1;font-weight:700;border-radius:3px 0 0 3px;padding:2px 4px",
   "color:#0369a1;background:#e0f2fe;font-weight:700;border-radius:0 3px 3px 0;padding:2px 4px"
 );
 
-/* Element names are global to the page, and this card's tag is generic enough
- * that another custom card can claim it first (a hydraulic scheme card from
- * another author uses the same idea, and the same name). Whichever script
- * loads first owns the name; a second definition would throw, or with a guard
- * silently lose. If the tag is taken when this file loads, the card registers
- * under a fallback name instead, so both cards keep working - such a setup
- * addresses this card as `type: custom:heatpump-flow-card-xerolux`.
- */
-const CARD_ELEMENT_TAKEN = Boolean(window.customElements && customElements.get("heatpump-flow-card"));
-const EDITOR_ELEMENT_TAKEN = Boolean(
-  window.customElements && customElements.get("heatpump-flow-card-editor")
-);
-const CARD_TAG = CARD_ELEMENT_TAKEN ? "heatpump-flow-card-xerolux" : "heatpump-flow-card";
-const EDITOR_TAG = EDITOR_ELEMENT_TAKEN
-  ? "heatpump-flow-card-xerolux-editor"
-  : "heatpump-flow-card-editor";
-if (CARD_ELEMENT_TAKEN) {
-  console.warn(
-    "[heatpump-flow-card] the element <heatpump-flow-card> is already registered by another " +
-      "card. This card is available as <heatpump-flow-card-xerolux> - use " +
-      "`type: custom:heatpump-flow-card-xerolux` in your dashboard."
-  );
-}
+// Register the geothermal fork independently of an installed upstream card.
+const CARD_TAG = "waterfurnace-illustrated-card";
+const EDITOR_TAG = "waterfurnace-illustrated-editor";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -2591,6 +2594,7 @@ function heatPumpPassiveCooling(hass, cfg) {
 }
 
 function heatPumpRunning(hass, cfg) {
+  if (cfg.geothermal) return geothermalCompressor(hass, cfg.compressor) === true;
   if (cfg.state_entity && cfg.state_entity.entity) return isActive(hass, cfg.state_entity);
   if (cfg.power && cfg.power.entity) {
     const value = powerWatts(hass, cfg.power);
@@ -2666,7 +2670,7 @@ const REF_CIRCUIT_COLORS = {
 
 /** The refrigerant circuit is drawn when a sensor for it is set and it is not switched off. */
 function refCircuitShown(cfg) {
-  return cfg.ref_circuit !== false && REF_CIRCUIT_FIELDS.some((key) => cfg[key]);
+  return cfg.geothermal || (cfg.ref_circuit !== false && REF_CIRCUIT_FIELDS.some((key) => cfg[key]));
 }
 
 /**
@@ -2681,7 +2685,7 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
   const x0 = box.x + 44;
   const x1 = box.x + 156;
   const y0 = box.y + 14;
-  const y1 = box.y + 98;
+  const y1 = box.y + (cfg.geothermal ? 80 : 98);
   const mid = (a, b) => (a + b) / 2;
   const at = (a, b, f) => a + (b - a) * f;
   const surface = { fill: "var(--hpfc-surface)" };
@@ -2755,10 +2759,10 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
   });
 
   // readings, two by two
-  const gridY = box.y + 122;
+  const gridY = box.y + (cfg.geothermal ? 99 : 122);
   REF_CIRCUIT_POINTS.forEach((point, index) => {
     const x = box.x + 14 + (index % 2) * 92;
-    const y = gridY + Math.floor(index / 2) * 38;
+    const y = gridY + Math.floor(index / 2) * (cfg.geothermal ? 29 : 38);
     drawReadout(scene, group, x, y, `${index + 1} ${texts[point.text]}`, cfg[point.field], {});
   });
 
@@ -2780,6 +2784,7 @@ function drawRefCircuit(scene, parent, box, cfg, running) {
 
 /** The refrigerant loop follows the compressor itself when it reports a value, otherwise the heat pump. */
 function compressorRunning(hass, cfg) {
+  if (cfg.geothermal) return geothermalCompressor(hass, cfg.compressor) === true;
   const load = cfg.compressor ? numberValue(hass, cfg.compressor) : null;
   return load !== null ? load > 0 : heatPumpRunning(hass, cfg);
 }
@@ -2799,6 +2804,7 @@ function drawHeatPump(scene, box, cfg) {
     if (cfg.entity && isMissing(hass && hass.states ? hass.states[cfg.entity] : undefined)) {
       return "unknown";
     }
+    if (cfg.geothermal && geothermalCompressor(hass,cfg.compressor) === null) return "unknown";
     return heatPumpRunning(hass, cfg) ? "on" : "off";
   });
 
@@ -2806,7 +2812,7 @@ function drawHeatPump(scene, box, cfg) {
   // no air-side at all: `fan: false` leaves the cabinet with its grille and
   // draws the primary circuit's brine ports instead of blades that would
   // never turn.
-  const unit = { x: box.x + 14, y: box.y + 52, w: 80, h: 80 };
+  const unit = { x: box.x + 14, y: box.y + (cfg.geothermal ? 39 : 52), w: 80, h: cfg.geothermal ? 73 : 80 };
   group.appendChild(
     svgEl("rect", { ...{ x: unit.x, y: unit.y, width: unit.w, height: unit.h }, rx: 12, class: "hpfc-hp-body" })
   );
@@ -2958,7 +2964,7 @@ function drawHeatPump(scene, box, cfg) {
     scene.add(() => {
       const hass = scene.hass();
       const power = numberValue(hass, cfg.aux_heat_power);
-      const running = cfg.aux_heat ? isActive(hass, cfg.aux_heat) : power !== null && power > 0;
+      const running = cfg.geothermal ? active(hass,cfg.aux_heat) === true : cfg.aux_heat ? isActive(hass, cfg.aux_heat) : power !== null && power > 0;
       aux.classList.toggle("hpfc-on", running);
       auxValue.textContent = cfg.aux_heat_power
         ? displayValue(hass, cfg.aux_heat_power, "")
@@ -2983,7 +2989,7 @@ function drawHeatPump(scene, box, cfg) {
         // While the heat pump reports something of its own - defrosting, hot
         // water - that beats the mode it was set to.
         const source = cfg.status && cfg.status.entity ? cfg.status : cfg.mode;
-        return { text: modeLabel(hass, source, fallback), mode };
+        return { text: cfg.geothermal ? display(read(hass,source)) : modeLabel(hass, source, fallback), mode };
       },
     }
   );
@@ -4907,6 +4913,7 @@ function normalizeConfig(raw) {
  */
 
 const WATCHED_ATTRIBUTES = [
+  "target_temp_low", "target_temp_high",
   "unit_of_measurement",
   "friendly_name",
   "temperature",
@@ -4976,6 +4983,7 @@ function collectWatched(config) {
   const entities = new Set();
   const attributes = new Map();
   const sections = [
+    config.sensors, config.lower, config.upper,
     config.heatpump,
     config.pv,
     config.solar,
@@ -5436,6 +5444,7 @@ function buildNarrowScene(card, config) {
 }
 
 function buildScene(card) {
+  if (card._config.layout === "geothermal") return buildGeothermalScene(card);
   const config = card._config;
   // One column when the card is narrow - unless sources or a wood stove ask
   // for the width only the wide scene can give them.
@@ -5947,6 +5956,40 @@ function buildScene(card) {
  * ========================================================================= */
 
 const CARD_STYLES = `
+.geo-schematic {
+  --geo-bay:color-mix(in srgb,var(--hpfc-surface) 90%,#a4c0c0);
+  --geo-room:color-mix(in srgb,var(--hpfc-surface) 93%,#92afb7);
+  --geo-roof:color-mix(in srgb,var(--hpfc-surface) 78%,#76929b);
+  --geo-outline:color-mix(in srgb,var(--hpfc-surface) 30%,#607f88);
+  --geo-earth-top:color-mix(in srgb,var(--hpfc-surface) 77%,#ae936e);
+  --geo-earth-base:color-mix(in srgb,var(--hpfc-surface) 56%,#bd986f);
+  --geo-stratum:color-mix(in srgb,var(--hpfc-surface) 61%,#947657);
+  --geo-ground-edge:#709081;
+  font-family:var(--ha-font-family-body, system-ui, sans-serif);
+}
+.geo-heading {font-size:17px;font-weight:680;fill:var(--hpfc-text);letter-spacing:-.35px}
+.geo-brand {font-size:19px;font-weight:650;fill:#eff6f7}
+.geo-muted {font-size:12px;fill:var(--hpfc-muted)}
+.geo-value {font-size:14px;font-weight:650;fill:var(--hpfc-text)}
+.geo-instrument {font-size:15px;fill:#f3fbfc;font-weight:650}
+.geo-instrument-label {font-size:9.5px;font-weight:600;fill:#c1d5da;letter-spacing:.4px}
+.geo-ref .hpfc-ref-gear {fill:#ceeee7}
+.geo-duct-wall,.geo-duct-bore,.geo-ribbon {fill:none;stroke-linecap:round;stroke-linejoin:round}
+.geo-duct-wall {stroke:#76959e;stroke-width:24}
+.geo-duct-bore {stroke:color-mix(in srgb,var(--hpfc-surface) 70%,#7da5b0);stroke-width:20}
+.geo-ribbon {display:none;stroke:#35879b;stroke-width:1.8}
+.geo-duct.active .geo-ribbon {display:inline;animation:geo-drift 1.9s linear infinite}
+.geo-lane-0 {stroke-dasharray:13 47;animation-delay:-.5s!important}
+.geo-lane-1 {stroke-dasharray:25 35;stroke:#258599}
+.geo-lane-2 {stroke-dasharray:18 42;animation-delay:-1.1s!important}
+.geo-duct.geo-unknown .geo-duct-wall {stroke-dasharray:2 7}
+.geo-register-wind {visibility:hidden}
+.geo-register-wind.active {visibility:visible;stroke-dasharray:14 7;animation:geo-drift 2.5s linear infinite}
+@keyframes geo-drift {to {stroke-dashoffset:-60}}
+@media (prefers-reduced-motion:reduce) {.geo-schematic * {animation-play-state:paused!important}}
+
+.geo-unknown .hpfc-pipe { stroke-dasharray: 3 5; }
+.geo-static * {animation-play-state:paused !important;}
 :host { display: block; }
 ha-card { overflow: hidden; padding: 10px 8px 6px; }
 ha-card.hpfc-has-title { padding-top: 4px; }
@@ -6408,7 +6451,7 @@ class HeatpumpFlowCard extends HTMLElement {
 
   setConfig(config) {
     this._rawConfig = config;
-    this._config = normalizeConfig(config);
+    this._config = geothermalConfig(config);
     this._watched = collectWatched(this._config);
     this._signature = null;
     this._scene = null;
@@ -6830,1137 +6873,342 @@ class HeatpumpFlowCard extends HTMLElement {
   }
 }
 
-if (!customElements.get(CARD_TAG)) {
-  customElements.define(CARD_TAG, HeatpumpFlowCard);
+function read(hass, ref) {
+  if (!ref) return null;
+  const field = typeof ref === 'string' ? {entity: ref} : ref;
+  const state = hass.states[field.entity];
+  if (!state || ['unknown','unavailable'].includes(state.state)) return null;
+  const value = field.attribute ? state.attributes[field.attribute] : state.state;
+  if (value == null || ['', 'unknown', 'unavailable'].includes(value)) return null;
+  return {value, unit: field.unit ?? (field.attribute ? '' : state.attributes.unit_of_measurement) ?? ''};
+}
+function active(hass, ref) {
+  const reading = read(hass, ref);
+  if (!reading) return null;
+  const value = String(reading.value).trim().toLowerCase();
+  if (typeof ref.above === 'number') {
+    const n = Number(value);
+    return value && Number.isFinite(n) ? n > ref.above : null;
+  }
+  const matches = list => list.some(item => String(item).trim().toLowerCase() === value);
+  if (matches(ref.on_values ?? ['on','true','running','active','open','1'])) return true;
+  if (matches(ref.off_values ?? ['off','false','stopped','idle','closed','0'])) return false;
+  return null;
+}
+function display(reading, defaultUnit = '') {
+  if (!reading) return '—';
+  const unit = reading.unit || defaultUnit;
+  return String(reading.value) + (unit ? ' ' + unit : '');
+}
+function temperatureDifference(enter, leave) {
+  if (!enter || !leave || !['°F','°C','K'].includes(enter.unit) || enter.unit !== leave.unit) return '—';
+  const delta = Number(leave.value) - Number(enter.value);
+  return Number.isFinite(delta) ? (delta > 0 ? '+' : '') + delta.toFixed(1) + ' ' + enter.unit : '—';
+}
+function airflow(blower, open) {
+  if (blower === false || open === false) return false;
+  return blower === true && open === true ? true : null;
+}
+const status = (v, yes, no) => v === null ? 'Unknown' : v ? yes : no;
+/* WaterFurnace water-to-air layout. The heat pump, refrigerant circuit, tank,
+ * moving pipes, readouts, event handling, themes and zoom use the upstream card. */
+function geothermalConfig(raw) {
+  const sensors = raw.sensors || {};
+  const heatpump = { name: "WaterFurnace 5 Series", fan: false, geothermal: true };
+  for (const key of ["compressor", ...REF_CIRCUIT_FIELDS]) heatpump[key] = asField(sensors[key]);
+  heatpump.aux_heat = asField(sensors.electric_heat);
+  heatpump.status = asField(sensors.operating_mode);
+  const config = normalizeConfig({...raw, layout:"single", heatpump:{}, buffer:false, circuits:false});
+  return {...config, layout:"geothermal", title:raw.title ?? "Geothermal system", controls:false,
+    heatpump, sensors, lower:raw.lower || {}, upper:raw.upper || {}, lower_damper_source:raw.lower_damper_source};
 }
 
-/* =========================================================================
- * Visual editor
- * ========================================================================= */
-
-const EDITOR_TEXTS = {
-  en: {
-    title: "Card title",
-    layout: "Layout",
-    animation: "Animate the flow",
-    temperature_colors: "Colour pipes by temperature",
-    controls: "Operate entities from the card",
-    zoom: "Button to enlarge the card",
-    flow_speed: "Flow speed",
-    electrics_style: "Energy bus style",
-    style_tiles: "Tiles (classic)",
-    flow_threshold: "Power flow deadband (W)",
-    style_flow: "Round nodes on a line",
-    style_hub: "Energy hub",
-    show_buffer: "Show buffer tank",
-    show_dhw: "Show domestic hot water",
-    show_pv: "Show photovoltaics",
-    show_solar: "Show solar thermal",
-    show_wood_stove: "Show wood stove",
-    circuit_count: "Heating circuits",
-    heatpump: "Heat pump",
-    wood_stove: "Wood stove",
-    buffer: "Buffer tank",
-    dhw: "Domestic hot water",
-    pv: "Photovoltaics",
-    solar: "Solar thermal",
-    circuit: "Heating circuit",
-    name: "Name",
-    entity: "Entity (tap to switch)",
-    state_entity: "Running (binary sensor)",
-    mode: "Operating mode (select / climate)",
-    status: "Reported state (defrost, hot water …)",
-    boost: "Boost (button / switch)",
-    aux_heat: "Second heat generator",
-    aux_heat_power: "Second heat generator, power",
-    ref_discharge_temp: "Refrigerant, discharge gas temperature",
-    ref_condenser_temp: "Refrigerant, condenser temperature",
-    ref_liquid_temp: "Refrigerant, liquid line temperature",
-    ref_suction_temp: "Refrigerant, suction gas temperature",
-    ref_circuit: "Show the refrigerant circuit",
-    fan: "Outdoor unit fan (off for brine or water)",
-    defrost: "Defrosting (binary sensor)",
-    cooling: "Cooling (binary sensor) - forces the cooling look",
-    passive_cooling: "Natural / passive cooling (binary sensor or status text)",
-    eer: "EER (cooling efficiency)",
-    energy_thermal: "Thermal energy today (kWh sensor)",
-    energy_electric: "Electrical energy today (kWh sensor)",
-    sparkline: "Sparkline",
-    heater: "Element in the tank",
-    heater_power: "Element power",
-    heater_temp: "Element temperature",
-    heater_mode: "Element mode",
-    power: "Power",
-    cop: "COP / efficiency",
-    flow_temp: "Flow temperature",
-    return_temp: "Return temperature",
-    intermediate_flow_temp: "Intermediate circuit, flow temperature",
-    intermediate_return_temp: "Intermediate circuit, return temperature",
-    outside_temp: "Outside temperature",
-    compressor: "Compressor load",
-    thermal_power: "Thermal power (or { calculate: true, power: …, cop: … })",
-    alarm: "Fault (binary sensor)",
-    message: "Fault message (text sensor)",
-    reason: "Demand reason - why it runs",
-    smart_grid: "Smart grid / SG-Ready state",
-    cycles_today: "Compressor starts today",
-    defrosts_today: "Defrost starts today",
-    flow_rate: "Flow rate",
-    top: "Top temperature",
-    middle: "Middle temperature",
-    bottom: "Bottom temperature",
-    charge: "Charge level",
-    temp: "Temperature",
-    target_temp: "Target temperature",
-    pump: "Circulation pump",
-    valve: "Mixing valve",
-    room_temp: "Room temperature",
-    battery: "Battery",
-    battery_power: "Battery power (+ charging)",
-    grid: "Grid",
-    grid_power: "Grid power (+ import)",
-    wallbox: "Wallbox power",
-    house: "House consumption",
-    collector_temp: "Collector temperature",
-    yield: "Yield",
-    type: "Emitter type",
-    humidity: "Humidity",
-    yaml_only: "Configured in YAML",
-    layouts: {
-      compact: "Compact · tank · 1 circuit",
-      "compact-dual": "Compact · tank · 2 circuits",
-      single: "Tank · 1 circuit",
-      dual: "Tank · 2 circuits",
-      triple: "Tank · 3 circuits",
-      quad: "Tank · 4 circuits",
-      dhw: "Tank · hot water · 1 circuit",
-      "dhw-dual": "Tank · hot water · 2 circuits",
-      "dhw-quad": "Tank · hot water · 4 circuits",
-      "pv-single": "PV · tank · 1 circuit",
-      "pv-dual": "PV · tank · 2 circuits",
-      "pv-dhw-dual": "PV · tank · hot water · 2 circuits",
-      "solar-dual": "Solar thermal · tank · hot water · 2 circuits",
-      full: "Everything · PV · solar thermal · hot water · 2 circuits",
-      "full-quad": "Everything · 4 circuits",
-      direct: "Without a tank · 1 circuit",
-      "direct-dual": "Without a tank · 2 circuits",
-      "direct-dhw": "Without a tank · hot water · 2 circuits",
-      narrow: "Narrow · one column",
-    },
-    types: {
-      radiator: "Radiators",
-      underfloor: "Underfloor heating",
-      fancoil: "Fan coil",
-      pool: "Pool / swimming pool",
-      generic: "Generic",
-    },
-  },
-  de: {
-    title: "Kartentitel",
-    layout: "Layout",
-    animation: "Fluss animieren",
-    temperature_colors: "Rohre nach Temperatur einfärben",
-    controls: "Entitäten direkt in der Karte bedienen",
-    zoom: "Schaltfläche zum Vergrößern",
-    flow_speed: "Fließgeschwindigkeit",
-    electrics_style: "Stil des Strombusses",
-    style_tiles: "Kacheln (klassisch)",
-    flow_threshold: "Totzone für Leistungsflüsse (W)",
-    style_flow: "Runde Knoten auf einer Linie",
-    style_hub: "Energie-Hub",
-    show_buffer: "Pufferspeicher anzeigen",
-    show_dhw: "Warmwasser anzeigen",
-    show_pv: "Photovoltaik anzeigen",
-    show_solar: "Solarthermie anzeigen",
-    show_wood_stove: "Holzofen anzeigen",
-    circuit_count: "Heizkreise",
-    heatpump: "Wärmepumpe",
-    wood_stove: "Holzofen",
-    buffer: "Pufferspeicher",
-    dhw: "Warmwasser",
-    pv: "Photovoltaik",
-    solar: "Solarthermie",
-    circuit: "Heizkreis",
-    name: "Name",
-    entity: "Entität (Klick schaltet)",
-    state_entity: "Läuft (Binärsensor)",
-    mode: "Betriebsart (select / climate)",
-    status: "Gemeldeter Zustand (Abtauen, Warmwasser …)",
-    boost: "Boost (button / switch)",
-    aux_heat: "Zweiter Wärmeerzeuger",
-    aux_heat_power: "Zweiter Wärmeerzeuger, Leistung",
-    ref_discharge_temp: "Kältekreis, Heißgastemperatur",
-    ref_condenser_temp: "Kältekreis, Verflüssigertemperatur",
-    ref_liquid_temp: "Kältekreis, Flüssigkeitsleitung",
-    ref_suction_temp: "Kältekreis, Sauggastemperatur",
-    ref_circuit: "Kältekreis anzeigen",
-    fan: "Ventilator des Außengeräts (aus für Sole oder Wasser)",
-    defrost: "Abtauen (Binärsensor)",
-    cooling: "Kühlen (Binärsensor) – erzwingt die Kühl-Darstellung",
-    passive_cooling: "Natürliche/passive Kühlung (Binärsensor oder Statustext)",
-    eer: "EER (Kälte-Leistungszahl)",
-    energy_thermal: "Wärmeenergie heute (kWh-Sensor)",
-    energy_electric: "Elektrische Energie heute (kWh-Sensor)",
-    sparkline: "Verlaufskurve",
-    heater: "Heizstab im Speicher",
-    heater_power: "Leistung des Heizstabs",
-    heater_temp: "Temperatur des Heizstabs",
-    heater_mode: "Betriebsart des Heizstabs",
-    power: "Leistung",
-    cop: "COP / Arbeitszahl",
-    flow_temp: "Vorlauftemperatur",
-    return_temp: "Rücklauftemperatur",
-    intermediate_flow_temp: "Zwischenkreis, Vorlauftemperatur",
-    intermediate_return_temp: "Zwischenkreis, Rücklauftemperatur",
-    outside_temp: "Außentemperatur",
-    compressor: "Verdichterlast",
-    thermal_power: "Thermische Leistung (oder { calculate: true, power: …, cop: … })",
-    alarm: "Störung (Binary Sensor)",
-    message: "Störungstext (Text-Sensor)",
-    reason: "Anforderungsgrund – warum sie läuft",
-    smart_grid: "Smart-Grid-/SG-Ready-Status",
-    cycles_today: "Verdichterstarts heute",
-    defrosts_today: "Abtaustarts heute",
-    flow_rate: "Volumenstrom",
-    top: "Temperatur oben",
-    middle: "Temperatur Mitte",
-    bottom: "Temperatur unten",
-    charge: "Ladezustand",
-    temp: "Temperatur",
-    target_temp: "Solltemperatur",
-    pump: "Umwälzpumpe",
-    valve: "Mischer",
-    room_temp: "Raumtemperatur",
-    battery: "Batterie",
-    battery_power: "Batterieleistung (+ laden)",
-    grid: "Netz",
-    grid_power: "Netzleistung (+ Bezug)",
-    wallbox: "Wallbox-Leistung",
-    house: "Hausverbrauch",
-    collector_temp: "Kollektortemperatur",
-    yield: "Ertrag",
-    type: "Heizflächen-Typ",
-    humidity: "Luftfeuchte",
-    yaml_only: "In YAML konfiguriert",
-    layouts: {
-      compact: "Kompakt · Speicher · 1 Heizkreis",
-      "compact-dual": "Kompakt · Speicher · 2 Heizkreise",
-      single: "Speicher · 1 Heizkreis",
-      dual: "Speicher · 2 Heizkreise",
-      triple: "Speicher · 3 Heizkreise",
-      quad: "Speicher · 4 Heizkreise",
-      dhw: "Speicher · Warmwasser · 1 Heizkreis",
-      "dhw-dual": "Speicher · Warmwasser · 2 Heizkreise",
-      "dhw-quad": "Speicher · Warmwasser · 4 Heizkreise",
-      "pv-single": "PV · Speicher · 1 Heizkreis",
-      "pv-dual": "PV · Speicher · 2 Heizkreise",
-      "pv-dhw-dual": "PV · Speicher · Warmwasser · 2 Heizkreise",
-      "solar-dual": "Solarthermie · Speicher · Warmwasser · 2 Heizkreise",
-      full: "Alles · PV · Solarthermie · Warmwasser · 2 Heizkreise",
-      "full-quad": "Alles · 4 Heizkreise",
-      direct: "Ohne Speicher · 1 Heizkreis",
-      "direct-dual": "Ohne Speicher · 2 Heizkreise",
-      "direct-dhw": "Ohne Speicher · Warmwasser · 2 Heizkreise",
-      narrow: "Schmal · eine Spalte",
-    },
-    types: {
-      radiator: "Heizkörper",
-      underfloor: "Fußbodenheizung",
-      fancoil: "Gebläsekonvektor",
-      pool: "Pool / Schwimmbad",
-      generic: "Allgemein",
-    },
-  },
-  fr: {
-    title: "Titre de la carte",
-    layout: "Disposition",
-    animation: "Animer le flux",
-    temperature_colors: "Couleurs des tuyaux selon la température",
-    controls: "Piloter les entités depuis la carte",
-    zoom: "Bouton pour agrandir la carte",
-    flow_speed: "Vitesse du flux",
-    electrics_style: "Style du bus d'énergie",
-    style_tiles: "Tuiles (classique)",
-    flow_threshold: "Zone morte du flux (W)",
-    style_flow: "Nœuds ronds sur une ligne",
-    style_hub: "Hub d'énergie",
-    show_buffer: "Afficher le ballon tampon",
-    show_dhw: "Afficher l'eau chaude sanitaire",
-    show_pv: "Afficher le photovoltaïque",
-    show_solar: "Afficher le solaire thermique",
-    show_wood_stove: "Afficher le poêle à bois",
-    circuit_count: "Circuits de chauffage",
-    heatpump: "Pompe à chaleur",
-    wood_stove: "Poêle à bois",
-    buffer: "Ballon tampon",
-    dhw: "Eau chaude sanitaire",
-    pv: "Photovoltaïque",
-    solar: "Solaire thermique",
-    circuit: "Circuit de chauffage",
-    name: "Nom",
-    entity: "Entité (toucher pour commuter)",
-    state_entity: "En marche (capteur binaire)",
-    mode: "Mode de fonctionnement (select / climate)",
-    status: "État signalé (dégivrage, eau chaude …)",
-    boost: "Boost (bouton / interrupteur)",
-    aux_heat: "Second générateur de chaleur",
-    aux_heat_power: "Second générateur de chaleur, puissance",
-    ref_discharge_temp: "Frigorigène, température de refoulement",
-    ref_condenser_temp: "Frigorigène, température du condenseur",
-    ref_liquid_temp: "Frigorigène, température de la ligne de liquide",
-    ref_suction_temp: "Frigorigène, température du gaz aspiré",
-    ref_circuit: "Afficher le circuit frigorifique",
-    fan: "Ventilateur de l'unité extérieure (désactivé pour géo-eau)",
-    defrost: "Dégivrage (capteur binaire)",
-    cooling: "Refroidissement (capteur binaire) – force l'affichage froid",
-    passive_cooling: "Refroidissement naturel / passif (capteur binaire ou texte d'état)",
-    eer: "EER (efficacité en refroidissement)",
-    energy_thermal: "Énergie thermique du jour (capteur kWh)",
-    energy_electric: "Énergie électrique du jour (capteur kWh)",
-    sparkline: "Courbe de tendance",
-    heater: "Résistance dans le ballon",
-    heater_power: "Puissance de la résistance",
-    heater_temp: "Température de la résistance",
-    heater_mode: "Mode de la résistance",
-    power: "Puissance",
-    cop: "COP / efficacité",
-    flow_temp: "Température de départ",
-    return_temp: "Température de retour",
-    intermediate_flow_temp: "Circuit intermédiaire, température de départ",
-    intermediate_return_temp: "Circuit intermédiaire, température de retour",
-    outside_temp: "Température extérieure",
-    compressor: "Charge du compresseur",
-    thermal_power: "Puissance thermique (ou { calculate: true, power: …, cop: … })",
-    alarm: "Défaut (capteur binaire)",
-    message: "Message de défaut (capteur texte)",
-    reason: "Motif d'appel – pourquoi ça tourne",
-    smart_grid: "État Smart grid / SG-Ready",
-    cycles_today: "Démarrages du compresseur aujourd'hui",
-    defrosts_today: "Dégivrages aujourd'hui",
-    flow_rate: "Débit",
-    top: "Température en haut",
-    middle: "Température au milieu",
-    bottom: "Température en bas",
-    charge: "Niveau de charge",
-    temp: "Température",
-    target_temp: "Température de consigne",
-    pump: "Pompe de circulation",
-    valve: "Vanne de mélange",
-    room_temp: "Température ambiante",
-    battery: "Batterie",
-    battery_power: "Puissance batterie (+ charge)",
-    grid: "Réseau",
-    grid_power: "Puissance réseau (+ import)",
-    wallbox: "Puissance de la borne",
-    house: "Consommation de la maison",
-    collector_temp: "Température du capteur",
-    yield: "Production",
-    type: "Type d'émetteur",
-    humidity: "Humidité",
-    yaml_only: "Configuré en YAML",
-    layouts: {
-      compact: "Compact · ballon · 1 circuit",
-      "compact-dual": "Compact · ballon · 2 circuits",
-      single: "Ballon · 1 circuit",
-      dual: "Ballon · 2 circuits",
-      triple: "Ballon · 3 circuits",
-      quad: "Ballon · 4 circuits",
-      dhw: "Ballon · eau chaude · 1 circuit",
-      "dhw-dual": "Ballon · eau chaude · 2 circuits",
-      "dhw-quad": "Ballon · eau chaude · 4 circuits",
-      "pv-single": "PV · ballon · 1 circuit",
-      "pv-dual": "PV · ballon · 2 circuits",
-      "pv-dhw-dual": "PV · ballon · eau chaude · 2 circuits",
-      "solar-dual": "Solaire · ballon · eau chaude · 2 circuits",
-      full: "Tout · PV · solaire · eau chaude · 2 circuits",
-      "full-quad": "Tout · 4 circuits",
-      direct: "Sans ballon · 1 circuit",
-      "direct-dual": "Sans ballon · 2 circuits",
-      "direct-dhw": "Sans ballon · eau chaude · 2 circuits",
-      narrow: "Étroit · une colonne",
-    },
-    types: {
-      radiator: "Radiateurs",
-      underfloor: "Plancher chauffant",
-      fancoil: "Ventilo-convecteur",
-      pool: "Piscine",
-      generic: "Générique",
-    },
-  },
-  it: {
-    title: "Titolo della carta",
-    layout: "Layout",
-    animation: "Anima il flusso",
-    temperature_colors: "Colora le tubazioni secondo la temperatura",
-    controls: "Comanda le entità dalla carta",
-    zoom: "Pulsante per ingrandire la carta",
-    flow_speed: "Velocità del flusso",
-    electrics_style: "Stile del bus energetico",
-    style_tiles: "Riquadri (classico)",
-    flow_threshold: "Zona morta del flusso (W)",
-    style_flow: "Nodi rotondi su una linea",
-    style_hub: "Hub energetico",
-    show_buffer: "Mostra il puffer",
-    show_dhw: "Mostra l'acqua calda",
-    show_pv: "Mostra il fotovoltaico",
-    show_solar: "Mostra il solare termico",
-    show_wood_stove: "Mostra la stufa a legna",
-    circuit_count: "Circuiti di riscaldamento",
-    heatpump: "Pompa di calore",
-    wood_stove: "Stufa a legna",
-    buffer: "Puffer",
-    dhw: "Acqua calda sanitaria",
-    pv: "Fotovoltaico",
-    solar: "Solare termico",
-    circuit: "Circuito di riscaldamento",
-    name: "Nome",
-    entity: "Entità (tocca per commutare)",
-    state_entity: "In funzione (sensore binario)",
-    mode: "Modalità di funzionamento (select / climate)",
-    status: "Stato riportato (sbrinamento, acqua calda …)",
-    boost: "Boost (pulsante / interruttore)",
-    aux_heat: "Secondo generatore di calore",
-    aux_heat_power: "Secondo generatore di calore, potenza",
-    ref_discharge_temp: "Refrigerante, temperatura gas in mandata",
-    ref_condenser_temp: "Refrigerante, temperatura condensatore",
-    ref_liquid_temp: "Refrigerante, temperatura linea liquido",
-    ref_suction_temp: "Refrigerante, temperatura gas aspirato",
-    ref_circuit: "Mostra il circuito frigorifero",
-    fan: "Ventilatore unità esterna (off per sonde geotermiche)",
-    defrost: "Sbrinamento (sensore binario)",
-    cooling: "Raffrescamento (sensore binario) – forza l'aspetto raffrescamento",
-    passive_cooling: "Raffrescamento naturale / passivo (sensore binario o testo di stato)",
-    eer: "EER (efficienza in raffrescamento)",
-    energy_thermal: "Energia termica di oggi (sensore kWh)",
-    energy_electric: "Energia elettrica di oggi (sensore kWh)",
-    sparkline: "Curva di tendenza",
-    heater: "Resistenza nel puffer",
-    heater_power: "Potenza della resistenza",
-    heater_temp: "Temperatura della resistenza",
-    heater_mode: "Modalità della resistenza",
-    power: "Potenza",
-    cop: "COP / efficienza",
-    flow_temp: "Temperatura di mandata",
-    return_temp: "Temperatura di ritorno",
-    intermediate_flow_temp: "Circuito intermedio, temperatura di mandata",
-    intermediate_return_temp: "Circuito intermedio, temperatura di ritorno",
-    outside_temp: "Temperatura esterna",
-    compressor: "Carico del compressore",
-    thermal_power: "Potenza termica (oppure { calculate: true, power: …, cop: … })",
-    alarm: "Guasto (sensore binario)",
-    message: "Messaggio di guasto (sensore testo)",
-    reason: "Motivo di funzionamento – perché gira",
-    smart_grid: "Stato Smart grid / SG-Ready",
-    cycles_today: "Avvii compressore oggi",
-    defrosts_today: "Sbrinamenti oggi",
-    flow_rate: "Portata",
-    top: "Temperatura in alto",
-    middle: "Temperatura al centro",
-    bottom: "Temperatura in basso",
-    charge: "Livello di carica",
-    temp: "Temperatura",
-    target_temp: "Temperatura desiderata",
-    pump: "Pompa di circolazione",
-    valve: "Valvola miscelatrice",
-    room_temp: "Temperatura ambiente",
-    battery: "Batteria",
-    battery_power: "Potenza batteria (+ carica)",
-    grid: "Rete",
-    grid_power: "Potenza rete (+ prelievo)",
-    wallbox: "Potenza wallbox",
-    house: "Consumi casa",
-    collector_temp: "Temperatura collettore",
-    yield: "Rendimento",
-    type: "Tipo di emettitore",
-    humidity: "Umidità",
-    yaml_only: "Configurato in YAML",
-    layouts: {
-      compact: "Compatto · puffer · 1 circuito",
-      "compact-dual": "Compatto · puffer · 2 circuiti",
-      single: "Puffer · 1 circuito",
-      dual: "Puffer · 2 circuiti",
-      triple: "Puffer · 3 circuiti",
-      quad: "Puffer · 4 circuiti",
-      dhw: "Puffer · acqua calda · 1 circuito",
-      "dhw-dual": "Puffer · acqua calda · 2 circuiti",
-      "dhw-quad": "Puffer · acqua calda · 4 circuiti",
-      "pv-single": "PV · puffer · 1 circuito",
-      "pv-dual": "PV · puffer · 2 circuiti",
-      "pv-dhw-dual": "PV · puffer · acqua calda · 2 circuiti",
-      "solar-dual": "Solare · puffer · acqua calda · 2 circuiti",
-      full: "Tutto · PV · solare · acqua calda · 2 circuiti",
-      "full-quad": "Tutto · 4 circuiti",
-      direct: "Senza puffer · 1 circuito",
-      "direct-dual": "Senza puffer · 2 circuiti",
-      "direct-dhw": "Senza puffer · acqua calda · 2 circuiti",
-      narrow: "Stretto · una colonna",
-    },
-    types: {
-      radiator: "Radiatori",
-      underfloor: "Pavimento radiante",
-      fancoil: "Ventilconvettore",
-      pool: "Piscina",
-      generic: "Generico",
-    },
-  },
-  nl: {
-    title: "Kaarttitel",
-    layout: "Layout",
-    animation: "Animatie van de stroom",
-    temperature_colors: "Kleur leidingen op temperatuur",
-    controls: "Bedien entiteiten vanaf de kaart",
-    zoom: "Knop om de kaart te vergroten",
-    flow_speed: "Stroomsnelheid",
-    electrics_style: "Stijl van de energiebus",
-    style_tiles: "Tegels (klassiek)",
-    flow_threshold: "Dode zone van de stroom (W)",
-    style_flow: "Ronde knooppunten op een lijn",
-    style_hub: "Energiehub",
-    show_buffer: "Toon buffervat",
-    show_dhw: "Toon warm water",
-    show_pv: "Toon zonnepanelen",
-    show_solar: "Toon zonnewarmte",
-    show_wood_stove: "Toon houtkachel",
-    circuit_count: "Verwarmingskringen",
-    heatpump: "Warmtepomp",
-    wood_stove: "Houtkachel",
-    buffer: "Buffervat",
-    dhw: "Warm tapwater",
-    pv: "Zonnepanelen",
-    solar: "Zonnewarmte",
-    circuit: "Verwarmingskring",
-    name: "Naam",
-    entity: "Entiteit (tikken om te schakelen)",
-    state_entity: "In bedrijf (binaire sensor)",
-    mode: "Bedrijfsmodus (select / climate)",
-    status: "Gerapporteerde status (ontdooien, warm water …)",
-    boost: "Boost (knop / schakelaar)",
-    aux_heat: "Tweede warmtebron",
-    aux_heat_power: "Tweede warmtebron, vermogen",
-    ref_discharge_temp: "Koudemiddel, persgastemperatuur",
-    ref_condenser_temp: "Koudemiddel, condensortemperatuur",
-    ref_liquid_temp: "Koudemiddel, vloeistoflijntemperatuur",
-    ref_suction_temp: "Koudemiddel, zuiggastemperatuur",
-    ref_circuit: "Toon het koudemiddelcircuit",
-    fan: "Ventilator van het buitenunit (uit bij bodem- of waterwarmte)",
-    defrost: "Ontdooien (binaire sensor)",
-    cooling: "Koelen (binaire sensor) – forceert de koelweergave",
-    passive_cooling: "Natuurlijk / passief koelen (binaire sensor of statustekst)",
-    eer: "EER (koelrendement)",
-    energy_thermal: "Warmte-energie vandaag (kWh-sensor)",
-    energy_electric: "Elektrische energie vandaag (kWh-sensor)",
-    sparkline: "Trendlijn",
-    heater: "Element in het vat",
-    heater_power: "Vermogen van het element",
-    heater_temp: "Temperatuur van het element",
-    heater_mode: "Modus van het element",
-    power: "Vermogen",
-    cop: "COP / rendement",
-    flow_temp: "Aanvoertemperatuur",
-    return_temp: "Retourtemperatuur",
-    intermediate_flow_temp: "Tussencircuit, aanvoertemperatuur",
-    intermediate_return_temp: "Tussencircuit, retourtemperatuur",
-    outside_temp: "Buitentemperatuur",
-    compressor: "Compressorbelasting",
-    thermal_power: "Warmtevermogen (of { calculate: true, power: …, cop: … })",
-    alarm: "Storing (binaire sensor)",
-    message: "Storingsmelding (tekstsensor)",
-    reason: "Aanleiding – waarom hij draait",
-    smart_grid: "Smart grid / SG-Ready-status",
-    cycles_today: "Compressorstarts vandaag",
-    defrosts_today: "Ontdooibeurten vandaag",
-    flow_rate: "Debiet",
-    top: "Temperatuur boven",
-    middle: "Temperatuur midden",
-    bottom: "Temperatuur onder",
-    charge: "Laadstand",
-    temp: "Temperatuur",
-    target_temp: "Gewenste temperatuur",
-    pump: "Circulatiepomp",
-    valve: "Mengklep",
-    room_temp: "Kamertemperatuur",
-    battery: "Batterij",
-    battery_power: "Batterijvermogen (+ laden)",
-    grid: "Net",
-    grid_power: "Netvermogen (+ afname)",
-    wallbox: "Laadpaalvermogen",
-    house: "Huisverbruik",
-    collector_temp: "Collectortemperatuur",
-    yield: "Opbrengst",
-    type: "Afgifetype",
-    humidity: "Vochtigheid",
-    yaml_only: "In YAML ingesteld",
-    layouts: {
-      compact: "Compact · vat · 1 kring",
-      "compact-dual": "Compact · vat · 2 kringen",
-      single: "Vat · 1 kring",
-      dual: "Vat · 2 kringen",
-      triple: "Vat · 3 kringen",
-      quad: "Vat · 4 kringen",
-      dhw: "Vat · warm water · 1 kring",
-      "dhw-dual": "Vat · warm water · 2 kringen",
-      "dhw-quad": "Vat · warm water · 4 kringen",
-      "pv-single": "PV · vat · 1 kring",
-      "pv-dual": "PV · vat · 2 kringen",
-      "pv-dhw-dual": "PV · vat · warm water · 2 kringen",
-      "solar-dual": "Zonnewarmte · vat · warm water · 2 kringen",
-      full: "Alles · PV · zonnewarmte · warm water · 2 kringen",
-      "full-quad": "Alles · 4 kringen",
-      direct: "Zonder vat · 1 kring",
-      "direct-dual": "Zonder vat · 2 kringen",
-      "direct-dhw": "Zonder vat · warm water · 2 kringen",
-      narrow: "Smal · één kolom",
-    },
-    types: {
-      radiator: "Radiatoren",
-      underfloor: "Vloerverwarming",
-      fancoil: "Fancoil",
-      pool: "Zwembad",
-      generic: "Algemeen",
-    },
-  },
-  pl: {
-    title: "Tytuł karty",
-    layout: "Układ",
-    animation: "Animuj przepływ",
-    temperature_colors: "Koloruj rury według temperatury",
-    controls: "Steruj encjami z karty",
-    zoom: "Przycisk powiększenia karty",
-    flow_speed: "Prędkość przepływu",
-    electrics_style: "Styl magistrali energetycznej",
-    style_tiles: "Kafelki (klasycznie)",
-    flow_threshold: "Strefa martwa przepływu (W)",
-    style_flow: "Okrągłe węzły na linii",
-    style_hub: "Hub energii",
-    show_buffer: "Pokaż zasobnik buforowy",
-    show_dhw: "Pokaż ciepłą wodę użytkową",
-    show_pv: "Pokaż fotowoltaikę",
-    show_solar: "Pokaż kolektory słoneczne",
-    show_wood_stove: "Pokaż piec na drewno",
-    circuit_count: "Obiegi grzewcze",
-    heatpump: "Pompa ciepła",
-    wood_stove: "Piec na drewno",
-    buffer: "Zasobnik buforowy",
-    dhw: "Ciepła woda użytkowa",
-    pv: "Fotowoltaika",
-    solar: "Kolektory słoneczne",
-    circuit: "Obieg grzewczy",
-    name: "Nazwa",
-    entity: "Encja (stuknij, aby przełączyć)",
-    state_entity: "Praca (sensor binarny)",
-    mode: "Tryb pracy (select / climate)",
-    status: "Zgłaszany stan (odmrażanie, ciepła woda …)",
-    boost: "Boost (przycisk / przełącznik)",
-    aux_heat: "Drugie źródło ciepła",
-    aux_heat_power: "Drugie źródło ciepła, moc",
-    ref_discharge_temp: "Czynnik, temperatura gazu tłocznego",
-    ref_condenser_temp: "Czynnik, temperatura skraplacza",
-    ref_liquid_temp: "Czynnik, temperatura linii cieczy",
-    ref_suction_temp: "Czynnik, temperatura gazu ssanego",
-    ref_circuit: "Pokaż obieg czynnika",
-    fan: "Wentylator jednostki zewnętrznej (wyłączony dla pomp glikol/woda)",
-    defrost: "Odmrażanie (sensor binarny)",
-    cooling: "Chłodzenie (sensor binarny) – wymusza wygląd chłodzenia",
-    passive_cooling: "Chłodzenie naturalne / pasywne (sensor binarny lub tekst stanu)",
-    eer: "EER (sprawność chłodnicza)",
-    energy_thermal: "Energia cieplna dzisiaj (sensor kWh)",
-    energy_electric: "Energia elektryczna dzisiaj (sensor kWh)",
-    sparkline: "Krzywa trendu",
-    heater: "Grzałka w zasobniku",
-    heater_power: "Moc grzałki",
-    heater_temp: "Temperatura grzałki",
-    heater_mode: "Tryb grzałki",
-    power: "Moc",
-    cop: "COP / sprawność",
-    flow_temp: "Temperatura zasilania",
-    return_temp: "Temperatura powrotu",
-    intermediate_flow_temp: "Obieg pośredni, temperatura zasilania",
-    intermediate_return_temp: "Obieg pośredni, temperatura powrotu",
-    outside_temp: "Temperatura zewnętrzna",
-    compressor: "Obciążenie sprężarki",
-    thermal_power: "Moc cieplna (lub { calculate: true, power: …, cop: … })",
-    alarm: "Awaria (sensor binarny)",
-    message: "Komunikat awarii (sensor tekstowy)",
-    reason: "Powód pracy – dlaczego działa",
-    smart_grid: "Stan Smart grid / SG-Ready",
-    cycles_today: "Starty sprężarki dzisiaj",
-    defrosts_today: "Odmrożenia dzisiaj",
-    flow_rate: "Przepływ",
-    top: "Temperatura u góry",
-    middle: "Temperatura w środku",
-    bottom: "Temperatura na dole",
-    charge: "Poziom naładowania",
-    temp: "Temperatura",
-    target_temp: "Temperatura zadana",
-    pump: "Pompa obiegowa",
-    valve: "Zawór mieszający",
-    room_temp: "Temperatura w pomieszczeniu",
-    battery: "Bateria",
-    battery_power: "Moc baterii (+ ładowanie)",
-    grid: "Sieć",
-    grid_power: "Moc sieci (+ pobór)",
-    wallbox: "Moc ładowarki",
-    house: "Zużycie domu",
-    collector_temp: "Temperatura kolektora",
-    yield: "Uzysk",
-    type: "Typ grzejnika",
-    humidity: "Wilgotność",
-    yaml_only: "Skonfigurowane w YAML",
-    layouts: {
-      compact: "Kompaktowo · zasobnik · 1 obieg",
-      "compact-dual": "Kompaktowo · zasobnik · 2 obiegi",
-      single: "Zasobnik · 1 obieg",
-      dual: "Zasobnik · 2 obiegi",
-      triple: "Zasobnik · 3 obiegi",
-      quad: "Zasobnik · 4 obiegi",
-      dhw: "Zasobnik · c.w.u. · 1 obieg",
-      "dhw-dual": "Zasobnik · c.w.u. · 2 obiegi",
-      "dhw-quad": "Zasobnik · c.w.u. · 4 obiegi",
-      "pv-single": "PV · zasobnik · 1 obieg",
-      "pv-dual": "PV · zasobnik · 2 obiegi",
-      "pv-dhw-dual": "PV · zasobnik · c.w.u. · 2 obiegi",
-      "solar-dual": "Kolektory · zasobnik · c.w.u. · 2 obiegi",
-      full: "Wszystko · PV · kolektory · c.w.u. · 2 obiegi",
-      "full-quad": "Wszystko · 4 obiegi",
-      direct: "Bez zasobnika · 1 obieg",
-      "direct-dual": "Bez zasobnika · 2 obiegi",
-      "direct-dhw": "Bez zasobnika · c.w.u. · 2 obiegi",
-      narrow: "Wąski · jedna kolumna",
-    },
-    types: {
-      radiator: "Grzejniki",
-      underfloor: "Ogrzewanie podłogowe",
-      fancoil: "Wentylator konwektorowy",
-      pool: "Basen",
-      generic: "Ogólny",
-    },
-  },
-};
-
-/** The readout fields a sparkline can sit behind, in the editor's reach:
- * plain single-entity fields, the ones the form shows as entity ids. */
-const SPARKLINE_FIELDS = ["power", "thermal_power", "cop", "eer", "outside_temp"];
-
-const EDITOR_SECTIONS = {
-  heatpump: [
-    "state_entity",
-    "mode",
-    "status",
-    "power",
-    "thermal_power",
-    "cop",
-    "eer",
-    "flow_temp",
-    "return_temp",
-    "intermediate_flow_temp",
-    "intermediate_return_temp",
-    "outside_temp",
-    "compressor",
-    "aux_heat",
-    "aux_heat_power",
-    "defrost",
-    "cooling",
-    "passive_cooling",
-    "flow_rate",
-    "alarm",
-    "message",
-    "reason",
-    "smart_grid",
-    "cycles_today",
-    "defrosts_today",
-    "energy_thermal",
-    "energy_electric",
-    ...REF_CIRCUIT_FIELDS,
-  ],
-  buffer: ["top", "middle", "bottom", "charge", "heater", "heater_power", "heater_temp", "heater_mode"],
-  dhw: [
-    "temp",
-    "target_temp",
-    "mode",
-    "boost",
-    "pump",
-    "flow_rate",
-    "charge",
-    "heater",
-    "heater_power",
-    "heater_temp",
-    "heater_mode",
-  ],
-  pv: ["power", "battery", "battery_power", "grid_power", "wallbox", "house", "grid"],
-  solar: ["collector_temp", "pump", "yield", "return_temp", "flow_temp"],
-  wood_stove: ["state_entity", "status", "flow_temp", "return_temp"],
-};
-const EDITOR_CIRCUIT_FIELDS = [
-  "flow_temp",
-  "return_temp",
-  "room_temp",
-  "target_temp",
-  "mode",
-  "pump",
-  "valve",
-  "humidity",
-];
-const SECTION_ICONS = {
-  heatpump: "mdi:heat-pump",
-  buffer: "mdi:storage-tank",
-  dhw: "mdi:water-boiler",
-  pv: "mdi:solar-power-variant",
-  solar: "mdi:solar-panel",
-  circuit: "mdi:radiator",
-  wood_stove: "mdi:fireplace",
-};
-
-class HeatpumpFlowCardEditor extends HTMLElement {
-  constructor() {
-    super();
-    this.attachShadow({ mode: "open" });
-    this._config = {};
-    this._preserved = {};
-  }
-
-  setConfig(config) {
-    this._config = config || {};
-    this._render();
-  }
-
-  set hass(hass) {
-    const language = hass && hass.locale ? hass.locale.language : undefined;
-    const relabel = language !== this._editorLanguage;
-    this._hass = hass;
-    this._editorLanguage = language;
-    if (this._form && !relabel) {
-      this._form.hass = hass;
-      return;
-    }
-    this._render();
-  }
-
-  get _texts() {
-    const language = this._hass && this._hass.locale ? this._hass.locale.language : "en";
-    const key = String(language).slice(0, 2).toLowerCase();
-    const table = EDITOR_TEXTS[key];
-    // A translation covers what it covers; the rest stays English rather
-    // than falling apart.
-    return table ? { ...EDITOR_TEXTS.en, ...table } : EDITOR_TEXTS.en;
-  }
-
-  _render() {
-    if (!this.shadowRoot) return;
-    if (!this._form) {
-      const style = document.createElement("style");
-      style.textContent = ".hpfc-editor { display: block; }";
-      this.shadowRoot.appendChild(style);
-      this._form = document.createElement("ha-form");
-      this._form.className = "hpfc-editor";
-      this._form.addEventListener("value-changed", (event) => this._valueChanged(event));
-      this.shadowRoot.appendChild(this._form);
-    }
-    const texts = this._texts;
-    this._form.hass = this._hass;
-    this._form.data = this._toData(this._config);
-    this._form.schema = this._schema(this._form.data, texts);
-    this._form.computeLabel = (schema) => texts[schema.name] || schema.label || schema.name;
-  }
-
-  _schema(data, texts) {
-    const entitySelector = { entity: {} };
-    const sectionSchema = (key, fields) => {
-      const rows = [
-        { name: "name", selector: { text: {} } },
-        { name: "entity", selector: entitySelector },
-        { name: "", type: "grid", schema: fields.map((field) => ({ name: field, selector: entitySelector })) },
-      ];
-      if (key === "heatpump" && REF_CIRCUIT_FIELDS.some((field) => data.heatpump && data.heatpump[field])) {
-        rows.push({ name: "ref_circuit", selector: { boolean: {} } });
-      }
-      // One sparkline switch per configured plain readout - the curve behind
-      // the value, without leaving the form for YAML.
-      if (key === "heatpump" && data.heatpump) {
-        const sparkRows = SPARKLINE_FIELDS.filter(
-          (field) => typeof data.heatpump[field] === "string" && data.heatpump[field]
-        ).map((field) => ({
-          name: `${field}_sparkline`,
-          selector: { boolean: {} },
-          label: `${texts.sparkline}: ${texts[field] || field}`,
-        }));
-        if (sparkRows.length) rows.push({ type: "grid", schema: sparkRows });
-      }
-      // The fan switch only appears once the configuration says something
-      // about it, so an untouched card keeps its untouched round-trip.
-      if (key === "heatpump" && data.heatpump && data.heatpump.fan !== undefined) {
-        rows.splice(2, 0, { name: "fan", selector: { boolean: {} } });
-      }
-      if (key === "pv") rows.push({ name: "flow_threshold", selector: { number: { min: 0, max: 1000, step: 1, mode: "box", unit_of_measurement: "W" } } });
-      const preserved = Object.keys(this._preserved)
-        .filter((path) => path.startsWith(`${key}.`))
-        .map((path) => path.split(".")[1]);
-      if (preserved.length) {
-        rows.unshift({
-          name: `${key}_yaml`,
-          type: "constant",
-          label: texts.yaml_only,
-          value: preserved.join(", "),
-        });
-      }
-      return rows;
-    };
-
-    const schema = [
-      { name: "title", selector: { text: {} } },
-      {
-        name: "layout",
-        selector: {
-          select: {
-            mode: "dropdown",
-            options: Object.keys(LAYOUT_PRESETS).map((value) => ({
-              value,
-              label: texts.layouts[value] || value,
-            })),
-          },
-        },
-      },
-      {
-        name: "",
-        type: "grid",
-        schema: [
-          { name: "animation", selector: { boolean: {} } },
-          { name: "temperature_colors", selector: { boolean: {} } },
-          { name: "controls", selector: { boolean: {} } },
-          { name: "zoom", selector: { boolean: {} } },
-        ],
-      },
-      { name: "flow_speed", selector: { number: { min: 0.1, max: 5, step: 0.1, mode: "slider" } } },
-      {
-        name: "electrics_style",
-        selector: {
-          select: {
-            mode: "dropdown",
-            options: [
-              { value: "tiles", label: texts.style_tiles },
-              { value: "flow", label: texts.style_flow },
-              { value: "hub", label: texts.style_hub },
-            ],
-          },
-        },
-      },
-      {
-        name: "heatpump",
-        type: "expandable",
-        title: texts.heatpump,
-        icon: SECTION_ICONS.heatpump,
-        schema: sectionSchema("heatpump", EDITOR_SECTIONS.heatpump),
-      },
-    ];
-
-    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove"]) {
-      schema.push({ name: `show_${key}`, selector: { boolean: {} } });
-      if (data[`show_${key}`]) {
-        schema.push({
-          name: key,
-          type: "expandable",
-          title: texts[key],
-          icon: SECTION_ICONS[key],
-          schema: sectionSchema(key, EDITOR_SECTIONS[key]),
-        });
-      }
-    }
-
-    schema.push({
-      name: "circuit_count",
-      selector: { number: { min: 0, max: MAX_CIRCUITS, step: 1, mode: "box" } },
-    });
-    for (let index = 1; index <= (data.circuit_count || 0); index++) {
-      schema.push({
-        name: `circuit_${index}`,
-        type: "expandable",
-        title: `${texts.circuit} ${index}`,
-        icon: SECTION_ICONS.circuit,
-        schema: [
-          { name: "name", selector: { text: {} } },
-          {
-            name: "type",
-            selector: {
-              select: {
-                mode: "dropdown",
-                options: Object.keys(texts.types).map((value) => ({ value, label: texts.types[value] })),
-              },
-            },
-          },
-          { name: "entity", selector: { entity: {} } },
-          {
-            name: "",
-            type: "grid",
-            schema: EDITOR_CIRCUIT_FIELDS.map((field) => ({ name: field, selector: { entity: {} } })),
-          },
-        ],
-      });
-    }
-    return schema;
-  }
-
-  /** Config -> form data. Object style fields are parked in this._preserved. */
-  _toData(config) {
-    this._preserved = {};
-    const layout = LAYOUT_PRESETS[config.layout] ? config.layout : "dual";
-    const preset = LAYOUT_PRESETS[layout];
-    const data = {
-      title: config.title || "",
-      layout,
-      animation: config.animation !== false,
-      temperature_colors: config.temperature_colors !== false,
-      controls: config.controls !== false,
-      zoom: config.zoom !== false,
-      flow_speed: config.flow_speed === undefined ? 1 : config.flow_speed,
-      electrics_style: ["flow", "hub"].includes(config.electrics_style) ? config.electrics_style : "tiles",
-    };
-
-    const simplify = (raw, path) => {
-      const result = {};
-      if (!raw || typeof raw !== "object") return result;
-      for (const key of Object.keys(raw)) {
-        const value = raw[key];
-        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-          result[key] = value;
-        } else if (value && typeof value === "object") {
-          this._preserved[`${path}.${key}`] = value;
-        }
-      }
-      return result;
-    };
-
-    data.heatpump = simplify(config.heatpump, "heatpump");
-    // The sparkline switches, one per readout the form shows as a plain
-    // entity id - a long form beyond the toggle stays YAML's to own.
-    for (const field of SPARKLINE_FIELDS) {
-      const raw = config.heatpump && config.heatpump[field];
-      if (typeof data.heatpump[field] === "string" && data.heatpump[field]) {
-        data.heatpump[`${field}_sparkline`] =
-          raw && typeof raw === "object" && raw.sparkline !== undefined ? raw.sparkline === true : false;
-      }
-    }
-    if (REF_CIRCUIT_FIELDS.some((field) => data.heatpump[field])) {
-      data.heatpump.ref_circuit = data.heatpump.ref_circuit !== false;
-    }
-    if (data.heatpump.fan !== undefined) data.heatpump.fan = data.heatpump.fan !== false;
-    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove"]) {
-      const raw = config[key];
-      data[`show_${key}`] =
-        raw === false || raw === null ? false : raw !== undefined ? true : preset.sections.includes(key);
-      data[key] = simplify(typeof raw === "object" ? raw : {}, key);
-    }
-
-    let circuits = config.circuits;
-    if (typeof circuits === "number" && Number.isFinite(circuits)) {
-      const count = clamp(Math.floor(circuits), 0, MAX_CIRCUITS);
-      circuits = [];
-      for (let i = 0; i < count; i++) {
-        circuits.push({ type: i % 2 === 0 ? "radiator" : "underfloor" });
-      }
-    }
-    if (circuits && !Array.isArray(circuits)) circuits = [circuits];
-    if (!circuits) {
-      circuits = [];
-      for (let i = 0; i < preset.circuits; i++) {
-        circuits.push({ type: i % 2 === 0 ? "radiator" : "underfloor" });
-      }
-    }
-    data.circuit_count = Math.min(circuits.length, MAX_CIRCUITS);
-    circuits.slice(0, MAX_CIRCUITS).forEach((circuit, index) => {
-      data[`circuit_${index + 1}`] = simplify(circuit, `circuit_${index + 1}`);
-      if (!data[`circuit_${index + 1}`].type) data[`circuit_${index + 1}`].type = "radiator";
-    });
-    return data;
-  }
-
-  /** Form data -> config. */
-  _toConfig(data) {
-    const config = { type: this._config.type || "custom:heatpump-flow-card" };
-    if (data.title) config.title = data.title;
-    config.layout = data.layout || "dual";
-    if (data.animation === false) config.animation = false;
-    if (data.temperature_colors === false) config.temperature_colors = false;
-    if (data.controls === false) config.controls = false;
-    if (data.zoom === false) config.zoom = false;
-    if (data.flow_speed !== undefined && Number(data.flow_speed) !== 1) {
-      config.flow_speed = Number(data.flow_speed);
-    }
-    if (["flow", "hub"].includes(data.electrics_style)) config.electrics_style = data.electrics_style;
-
-    const preset = LAYOUT_PRESETS[config.layout];
-    const clean = (raw, path) => {
-      const result = {};
-      for (const key of Object.keys(raw || {})) {
-        const value = raw[key];
-        if (value === "" || value === undefined || value === null) continue;
-        result[key] = value;
-      }
-      for (const preservedPath of Object.keys(this._preserved)) {
-        if (!preservedPath.startsWith(`${path}.`)) continue;
-        const key = preservedPath.slice(path.length + 1);
-        if (result[key] === undefined) result[key] = this._preserved[preservedPath];
-      }
-      return result;
-    };
-
-    config.heatpump = clean(data.heatpump, "heatpump");
-    // The toggles turn a plain entity id into its sparklined long form; off
-    // leaves whatever the configuration had. Either way the switch itself is
-    // form vocabulary, not card configuration, and never survives here.
-    for (const field of SPARKLINE_FIELDS) {
-      if (data.heatpump[`${field}_sparkline`] && typeof config.heatpump[field] === "string") {
-        config.heatpump[field] = { entity: config.heatpump[field], sparkline: true };
-      }
-      delete config.heatpump[`${field}_sparkline`];
-    }
-    if (config.heatpump.ref_circuit !== false) delete config.heatpump.ref_circuit;
-    if (config.heatpump.fan !== false) delete config.heatpump.fan;
-    for (const key of ["buffer", "dhw", "pv", "solar", "wood_stove"]) {
-      if (!data[`show_${key}`]) {
-        if (preset.sections.includes(key)) config[key] = false;
-        continue;
-      }
-      config[key] = clean(data[key], key);
-    }
-
-    const circuits = [];
-    for (let index = 1; index <= (data.circuit_count || 0); index++) {
-      const circuit = clean(data[`circuit_${index}`], `circuit_${index}`);
-      if (!circuit.type) circuit.type = "radiator";
-      circuits.push(circuit);
-    }
-    config.circuits = circuits;
-    return config;
-  }
-
-  _valueChanged(event) {
-    event.stopPropagation();
-    const data = event.detail.value;
-    if (!data) return;
-    const config = this._toConfig(data);
-    this._config = config;
-    fireEvent(this, "config-changed", { config });
-    this._render();
-  }
+function geothermalCompressor(hass, field) {
+  const explicit = active(hass, field);
+  if (explicit !== null || !field || field.on_values || field.off_values || field.above !== undefined) return explicit;
+  const value = String(read(hass,field)?.value ?? "").trim().toLowerCase();
+  if (!value) return null;
+  const stage = value.match(/^(?:stage|stg)\s*[-_:]?\s*(\d+)$/);
+  const number = Number(stage ? stage[1] : value);
+  return Number.isFinite(number) && number >= 0 ? number > 0 : null;
 }
 
-if (!customElements.get(EDITOR_TAG)) {
-  customElements.define(EDITOR_TAG, HeatpumpFlowCardEditor);
+function zoneReadings(hass, config, key) {
+  const upper = key === "upper";
+  const zone = config[key];
+  const attr = attribute => read(hass,{entity:zone.thermostat,attribute});
+  const call = zone.call ? read(hass,zone.call) : attr("hvac_action");
+  const demand = ["heating","cooling","on","true","1"].includes(String(call?.value).toLowerCase());
+  const damper = config.sensors.lower_damper;
+  const zoneFan = active(hass,zone.fan_status);
+  const fromFan = !upper && !damper && Boolean(zone.fan_status);
+  const fromCall = !upper && !damper && !fromFan;
+  let open = true;
+  if (!upper) {
+    if (damper) open = active(hass,damper);
+    else if (fromFan) open = zoneFan === true ? true : null;
+    else open = demand ? true : null;
+  }
+  const flow = airflow(active(hass,config.sensors.blower),open);
+  const unit = hass.config?.unit_system?.temperature || "";
+  const lo = attr("target_temp_low"), hi = attr("target_temp_high");
+  const target = attr("temperature");
+  const set = target ? display(target,unit) : lo && hi ? lo.value+"–"+display(hi,unit) : "—";
+  return {flow, zoneFan:status(zoneFan,"On","Off"), call:display(call), room:display(attr("current_temperature"),unit), set,
+    damper:upper ? "Fixed open" : fromFan ? (zoneFan === true ? "Likely open" : "Unknown") : fromCall ? "Unmonitored" : status(open,"Open","Closed"),
+    air:status(flow,fromCall ? "Expected (call)" : "Expected","Off")};
 }
 
-/* =========================================================================
- * Card picker registration
- * ========================================================================= */
-
-window.customCards = window.customCards || [];
-if (!window.customCards.some((card) => card.type === CARD_TAG)) {
-  window.customCards.push({
-    type: CARD_TAG,
-    name: CARD_ELEMENT_TAKEN ? "Heat Pump Flow Card (Xerolux)" : "Heat Pump Flow Card",
-    description:
-      "Animated hydraulic scheme for a heat pump with buffer tank, hot water, PV, solar thermal and up to seven heating circuits.",
-    preview: true,
-    documentationURL: "https://github.com/Xerolux/heatpump-flow-card",
+// A duct has a metal wall, an open bore and three separate ribbons of air.
+// Sample the centerline so the ribbons follow the radius of each branch.
+function drawAirDuct(scene, part, d, running) {
+  const group = svgEl("g",{"data-part":part,class:"geo-duct"});
+  const wall = svgEl("path",{d,class:"geo-duct-wall"});
+  group.append(wall,svgEl("path",{d,class:"geo-duct-bore"}));
+  scene.pipeLayer.append(group);
+  const length = wall.getTotalLength();
+  for (const [lane,offset] of [-5,0,5].entries()) {
+    const ribbon = [];
+    for (let step=0; step<=Math.ceil(length/3); step++) {
+      const t = Math.min(length,step*3);
+      const p = wall.getPointAtLength(t);
+      const a = wall.getPointAtLength(Math.max(0,t-1)), b = wall.getPointAtLength(Math.min(length,t+1));
+      const dx=b.x-a.x, dy=b.y-a.y, norm=Math.hypot(dx,dy)||1;
+      const wave=offset+1.4*Math.sin(t/9+lane);
+      ribbon.push((step ? "L":"M")+(p.x-wave*dy/norm).toFixed(2)+" "+(p.y+wave*dx/norm).toFixed(2));
+    }
+    group.append(svgEl("path",{d:ribbon.join(" "),class:"geo-ribbon geo-lane-"+lane}));
+  }
+  scene.add(()=>{
+    const flow=running(scene.hass());
+    group.classList.toggle("active",flow===true);
+    group.classList.toggle("geo-unknown",flow===null);
   });
 }
+function buildGeothermalScene(card) {
+  const config=card._config, sensors=config.sensors;
+  const field=key=>asField(sensors[key]);
+  const svg=svgEl("svg",{viewBox:"0 0 880 572",class:"hpfc-svg geo-schematic",role:"group",
+    "aria-label":"Main water heater on the left, WaterFurnace in the center, two air zones on the right, ground loop below"});
+  const defs=svgEl("defs"), backdrop=svgEl("g"), pipeLayer=svgEl("g",{class:"hpfc-pipes"}), root=svgEl("g",{class:"hpfc-nodes"});
+  svg.append(defs,backdrop,pipeLayer,root);
+  const scene={card,config,svg,defs,pipeLayer,root,updaters:[],flags:{},hass:()=>card._hass,spark:new Map(),stats:new Map(),add(fn){this.updaters.push(fn);}};
+  const uid="geo-"+(++gradientCounter);
+  function gradient(name,colors,vertical=false) {
+    const grad=svgEl("linearGradient",{id:uid+name,x2:vertical?"0%":"100%",y2:vertical?"100%":"0%"});
+    colors.forEach(([offset,color])=>grad.append(svgEl("stop",{offset,"stop-color":color})));
+    defs.append(grad);
+    return "url(#"+uid+name+")";
+  }
+  const steel=gradient("steel",[["0%","#abc2c7"],["24%","#edf4f3"],["53%","#f5f8f7"],["83%","#c1d3d6"],["100%","#90acb2"]]);
+  const navy=gradient("enamel",[["0%","#3b5963"],["44%","#263f4a"],["100%","#132b34"]]);
+  const soil=gradient("soil",[["0%","var(--geo-earth-top)"],["100%","var(--geo-earth-base)"]],true);
+  const box=(parent,x,y,width,height,rx,fill,stroke)=>parent.appendChild(svgEl("rect",{x,y,width,height,rx,fill,stroke}));
+  const path=(parent,d,stroke,width,fill="none")=>parent.appendChild(svgEl("path",{d,stroke,"stroke-width":width,fill,"stroke-linecap":"round","stroke-linejoin":"round"}));
+  const label=(parent,x,y,text,cls,anchor="start")=>parent.appendChild(svgText(x,y,text,{class:cls,"text-anchor":anchor}));
+  const bind=(node,resolver)=>scene.add(()=>{node.textContent=resolver(scene.hass());});
+  const blower=h=>active(h,sensors.blower), dhw=h=>active(h,sensors.dhw_circulator);
+  const loop=h=>{
+    if(sensors.loop_circulation) return active(h,sensors.loop_circulation);
+    const reading=read(h,sensors.loop_flow);
+    return reading && Number.isFinite(Number(reading.value)) ? Number(reading.value)>0 : null;
+  };
+  function waterPipe(part,points,color,running,shape) {
+    drawPipe(scene,{part,points,d:shape,fallbackColor:color,active:h=>running(h)===true});
+    const line=pipeLayer.lastElementChild;
+    scene.add(()=>line.classList.toggle("geo-unknown",running(scene.hass())===null));
+  }
 
+  // Left: direct desuperheater circuit and a single upright domestic tank.
+  label(root,28,76,"Domestic hot water","geo-heading");
+  label(root,28,96,"Main water heater","geo-muted");
+  const tank=drawTank(scene,{x:43,y:136,w:117,h:184},{},{
+    radius:21,layers:[{label:"Tank",field:field("tank_temp"),pill:false}],charging:dhw
+  }).group;
+  // The native tank supplies the live water colour and rising charge bubbles.
+  // A vertical sight strip exposes that animated layer through the outer jacket.
+  box(tank,43,136,117,184,21,steel,"#809ca2");
+  const sight=svgEl("clipPath",{id:uid+"sight"});
+  sight.append(svgEl("rect",{x:120,y:158,width:18,height:134,rx:7}));
+  defs.append(sight);
+  const liquid=svgEl("g",{"clip-path":"url(#"+uid+"sight)"});
+  liquid.append(tank.querySelector(".hpfc-tank-fill"),tank.querySelector(".hpfc-bubbles"));
+  liquid.querySelectorAll("circle").forEach((bubble,i)=>bubble.setAttribute("cx",i%2 ? 126 : 133));
+  tank.append(liquid);
+  box(tank,120,158,18,134,7,"none","#80999e");
+  for(const y of [165,190,215,240,265,290]) path(tank,"M120 "+y+"h5","#667f88",1);
+  tank.append(svgEl("ellipse",{cx:101.5,cy:138,rx:56,ry:11,fill:steel,stroke:"#809ca2"}));
+  path(tank,"M49 304 Q100 316 154 304","#8aa3a8",1.5);
+  for(const x of [72,119]) {
+    box(tank,x,122,12,12,2,"#68838c"); box(tank,x-3,119,18,5,1,"#91a8ae");
+    box(tank,x,320,11,8,2,"#547079");
+  }
+  box(tank,51,195,64,39,5,"#283e46","#687e85");
+  label(tank,83,207,"TANK","geo-instrument-label","middle");
+  bind(label(tank,83,224,"","geo-instrument","middle"),h=>display(read(h,sensors.tank_temp)));
+  waterPipe("desuperheater-supply",[[305,180],[195,180],[195,168],[159,168]],"#d87348",dhw);
+  waterPipe("desuperheater-return",[[159,278],[212,278],[212,255],[305,255]],"#ab6945",dhw);
+  drawPump(scene,root,219,255,null,{running:dhw,radius:16});
+  label(root,28,355,"Desuperheater circulator","geo-muted");
+  bind(label(root,28,375,"","geo-value"),h=>status(dhw(h),"Running","Off"));
+
+  // Cabinet: air handler and compressor share an enclosure, with independent state.
+  const cabinet=svgEl("g",{"data-part":"waterfurnace"});root.append(cabinet);
+  path(cabinet,"M305 65 l15 -12 h222 l-15 12 Z","#506a73",1,"#779099");
+  path(cabinet,"M527 65 l15 -12 v312 l-15 12 Z","#425b64",1,"#647d86");
+  box(cabinet,305,65,222,313,7,navy,"#3c5760");
+  for(const x of [324,493]) box(cabinet,x,378,18,6,2,"#465e68");
+  label(cabinet,320,90,"WaterFurnace","geo-brand");
+  label(cabinet,510,89,"5 SERIES","geo-instrument-label","end");
+  box(cabinet,316,102,200,64,5,"#172d35","#587079");
+  const fan=svgEl("g",{class:"geo-fan"});cabinet.append(fan);
+  fan.append(svgEl("circle",{cx:475,cy:133,r:26,fill:"#243e48",stroke:"#73929b","stroke-width":2}));
+  fan.append(spinner(475,133,23,fanBlades(21),"hpfc-fan").outer,svgEl("circle",{cx:475,cy:133,r:4,fill:"#a5c2c9"}));
+  scene.add(()=>fan.classList.toggle("hpfc-running",blower(scene.hass())===true && config.animation));
+  label(cabinet,326,121,"SUPPLY BLOWER","geo-instrument-label");
+  bind(label(cabinet,326,140,"","geo-instrument"),h=>status(blower(h),"Running","Off"));
+  bind(label(cabinet,326,155,"","geo-instrument-label"),h=>display(read(h,sensors.operating_mode)));
+
+  box(cabinet,316,173,200,181,5,"var(--geo-bay)","#738b92");
+  label(cabinet,326,193,"Compressor","geo-heading");
+  bind(label(cabinet,506,193,"","geo-value","end"),h=>display(read(h,sensors.compressor)));
+  const refrigerant=svgEl("g",{"data-part":"compressor",role:"group","aria-label":"Compressor and refrigerant circuit"});
+  cabinet.append(refrigerant);
+  drawRefCircuit(scene,refrigerant,{x:316,y:203,w:200},config.heatpump,h=>geothermalCompressor(h,field("compressor"))===true);
+  const gear=refrigerant.querySelector(".hpfc-ref-spin").parentNode;
+  // Keep the upstream gear on its actual path. A flanged compressor shell
+  // and cutaway collar make the component recognizable while stopped as well.
+  const shell=svgEl("g");gear.parentNode.insertBefore(shell,gear);
+  shell.setAttribute("transform",gear.getAttribute("transform"));
+  path(shell,"M-18 6 V-5 Q-18 -21 0 -21 Q18 -21 18 -5 V6 Q18 16 12 18 H-12 Q-18 15 -18 6Z","#162e36",1.5,navy);
+  box(shell,-22,17,44,5,2,"#536d75","#253f48");
+  shell.append(svgEl("circle",{r:15,fill:"#172e37",stroke:"#8abbae","stroke-width":2.5}));
+  refrigerant.classList.add("geo-ref");
+  label(cabinet,327,369,"ELECTRIC HEAT","geo-instrument-label");
+  const aux=label(cabinet,505,369,"","geo-instrument-label","end");
+  bind(aux,h=>status(active(h,sensors.electric_heat),"On","Off"));
+
+  // Right: one house, stacked stories and a single duct riser.
+  const wall="var(--geo-outline)", rooms="var(--geo-room)";
+  path(backdrop,"M637 72 L744 21 L852 72 Z",wall,1.5,"var(--geo-roof)");
+  path(backdrop,"M629 73 L744 17 L860 73",wall,6);
+  box(backdrop,638,73,213,305,3,rooms,wall);
+  path(backdrop,"M638 219 H851",wall,6);
+  path(backdrop,"M632 379 H856",wall,5);
+  drawAirDuct(scene,"shared-duct","M541 132 H589",blower);
+  drawAirDuct(scene,"first-floor-duct","M589 132 V266 Q589 280 603 280 H648",h=>zoneReadings(h,config,"lower").flow);
+  drawAirDuct(scene,"second-floor-duct","M589 132 H648",h=>zoneReadings(h,config,"upper").flow);
+  for(const [key,y] of [["upper",80],["lower",228]]) {
+    const zone=config[key];
+    const g=svgEl("g",{"data-zone":key});root.append(g);
+    if(zone.thermostat) attachAction(scene,g,{entity:zone.thermostat,label:zone.name||key});
+    label(g,655,y+17,zone.name||(key==="upper"?"Second floor":"First floor"),"geo-heading");
+    const ventY=key==="upper"?132:280;
+    box(g,640,ventY-16,15,32,3,"#9eb1b6","#58727b");
+    for(let n=0;n<5;n++) path(g,"M642 "+(ventY-11+n*5)+"l10 2","#425e68",1.7);
+    const wind=svgEl("g",{class:"geo-register-wind"});g.append(wind);
+    for(let n=0;n<3;n++) path(wind,"M657 "+(ventY-7+n*7)+"q8 -4 15 0t13 0","#3b9ead",1.5);
+    scene.add(()=>wind.classList.toggle("active",zoneReadings(scene.hass(),config,key).flow===true));
+    const items=[["room","Room",697,40],["set","Setpoint",772,40],["call","Call",655,86],["damper","Damper",742,86]];
+    for(const [prop,name,x,dy] of items) {
+      drawReadout(scene,g,x,y+dy,name==="Damper" && key==="lower" && config.lower_damper_source==="command"?"Command":name,null,{compute:h=>zoneReadings(h,config,key)[prop]});
+    }
+    if (zone.fan_status) bind(label(g,837,y+125,"","geo-muted","end"),h=>"Fan · "+zoneReadings(h,config,key).zoneFan);
+    bind(label(g,655,y+125,"","geo-muted"),h=>"Airflow · "+zoneReadings(h,config,key).air);
+  }
+
+  // Under the cabinet: a cutaway and a continuous schematic ground loop.
+  box(backdrop,153,440,536,105,10,soil);
+  path(backdrop,"M154 443 Q193 437 225 441 T297 441 T371 441 T447 440 T528 441 T605 441 T687 441","var(--geo-ground-edge)",3);
+  for(const y of [468,494,526]) path(backdrop,"M157 "+y+"q52 -7 106 -1 t102 0 t109 1 t103 -1 t107 0","var(--geo-stratum)",1.5);
+  const entering=[[226,475],[206,475],[206,506],[248,506],[248,482],[279,482],[279,506],[309,506],[309,482],[341,482],[341,506],[372,506],[372,459],[430,459],[430,378]];
+  waterPipe("leaving-water",[[392,378],[392,421],[226,421],[226,475]],"#1e8b95",loop);
+  waterPipe("entering-water",entering,"#278c9f",loop);
+  label(root,445,420,"Ground loop","geo-heading");
+  for(const [key,title,x,y] of [["entering_water","Entering",449,463],["leaving_water","Leaving",565,463],["loop_flow","Flow",449,510],["delta","ΔT (out − in)",565,510]]) {
+    drawReadout(scene,root,x,y,title,field(key),key==="delta"?{compute:h=>temperatureDifference(read(h,sensors.entering_water),read(h,sensors.leaving_water))}:{});
+  }
+  if(!config.animation) svg.classList.add("geo-static");
+  return scene;
+}
+const editorSections = [
+  {key:'sensors', title:'Equipment', fields:[
+    ['entering_water','Entering loop temperature'], ['leaving_water','Leaving loop temperature'],
+    ['loop_flow','Loop flow rate'], ['loop_circulation','Loop pump running (optional if flow rate is selected)'],
+    ['operating_mode','Equipment operating mode'], ['compressor','Compressor status or stage'],
+    ['blower','Blower running'], ['electric_heat','Electric heat active'],
+    ['dhw_circulator','Desuperheater circulator running'], ['tank_temp','Main tank temperature'],
+    ['ref_discharge_temp','Refrigerant discharge temperature'], ['ref_condenser_temp','Refrigerant condenser temperature'],
+    ['ref_liquid_temp','Refrigerant liquid-line temperature'], ['ref_suction_temp','Refrigerant suction temperature']
+  ]},
+  ...['lower','upper'].map((key,i) => ({key, title:i ? 'Second floor' : 'First floor', fields:[
+    ['thermostat','Thermostat'], ['call','Separate thermostat call (optional)'], ['fan_status','Zone fan status (optional)']
+  ]}))
+];
+class GeothermalFlowEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode:'open'});
+    this.forms = new Map();
+    for (const {key,title,fields} of editorSections) {
+      const heading = document.createElement('h3');
+      heading.textContent = title;
+      const form = document.createElement('ha-form');
+      const labels = Object.fromEntries(fields);
+      form.schema = fields.map(([name]) => ({name, selector:{
+        entity:name === 'thermostat' ? {domain:'climate'} : {}
+      }}));
+      form.computeLabel = field => labels[field.name];
+      form.addEventListener('value-changed', event => {
+        event.stopPropagation();
+        const group = {...this.config[key]};
+        for (const [name] of fields) {
+          const id = event.detail.value[name];
+          const previous = group[name];
+          if (!id) delete group[name];
+          else if (previous && typeof previous === 'object') group[name] = {...previous,entity:id};
+          else group[name] = id;
+        }
+        this.config = {...this.config,[key]:group};
+        this.dispatchEvent(new CustomEvent('config-changed',{
+          detail:{config:this.config}, bubbles:true, composed:true
+        }));
+      });
+      this.forms.set(key,form);
+      this.shadowRoot.append(heading,form);
+    }
+  }
+  setConfig(config) {
+    this.config = config;
+    for (const {key,fields} of editorSections) {
+      const values = {};
+      for (const [name] of fields) {
+        const ref = config[key]?.[name];
+        if (ref) values[name] = typeof ref === 'string' ? ref : ref.entity;
+      }
+      this.forms.get(key).data = values;
+    }
+  }
+  set hass(hass) {
+    for (const form of this.forms.values()) form.hass = hass;
+  }
+}
+if (!customElements.get(EDITOR_TAG)) customElements.define(EDITOR_TAG,GeothermalFlowEditor);
+
+
+class GeothermalFlowCard extends HeatpumpFlowCard {
+  static getStubConfig() { return {sensors:{},lower:{},upper:{}}; }
+  getGridOptions() { return {columns:12,min_columns:6,rows:"auto"}; }
+  getCardSize() { return 8; }
+}
+if (!customElements.get(CARD_TAG)) {
+  customElements.define(CARD_TAG, GeothermalFlowCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({type:CARD_TAG,name:"WaterFurnace Illustrated",preview:true,
+    description:"WaterFurnace ground loop, refrigerant circuit, direct DHW and forced-air zones."});
+}
+// Existing dashboard configurations still work when only this module is installed.
+if (!customElements.get("geothermal-flow-card")) {
+  customElements.define("geothermal-flow-card",class extends GeothermalFlowCard {});
+}
 })();

@@ -1,4 +1,4 @@
-/*! WaterFurnace Illustrated 0.1.0 | Based on Xerolux/heatpump-flow-card v1.16.1
+/*! WaterFurnace Illustrated 1.0.0 | Based on Xerolux/heatpump-flow-card v1.16.1
 MIT License
 
 Copyright (c) 2026 Xerolux
@@ -33,7 +33,7 @@ SOFTWARE.
 (() => {
 "use strict";
 
-const CARD_VERSION = "0.1.0";
+const CARD_VERSION = "1.0.0";
 
 console.info(
   `%c WATERFURNACE ILLUSTRATED %c v${CARD_VERSION} `,

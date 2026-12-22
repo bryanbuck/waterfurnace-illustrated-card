@@ -788,6 +788,15 @@ const COLOR_RETURN = "#3b82f6";
 const COLOR_SOLAR = "#f59e0b";
 const COLOR_PV = "#fbbf24";
 
+function temperatureInCelsius(hass, field) {
+  const value = numberValue(hass, field);
+  if (value === null) return null;
+  const unit = unitOf(hass, field);
+  if (unit === "°F") return (value - 32) * 5 / 9;
+  if (unit === "K") return value - 273.15;
+  return value;
+}
+
 function tempColor(celsius) {
   if (celsius === null || celsius === undefined || !Number.isFinite(celsius)) return null;
   const stops = TEMP_STOPS;
@@ -3321,7 +3330,7 @@ function drawTank(scene, box, cfg, options) {
   scene.add(() => {
     const hass = scene.hass();
     const colored = scene.config.temperature_colors !== false;
-    const values = layers.map((layer) => numberValue(hass, layer.field));
+    const values = layers.map((layer) => temperatureInCelsius(hass, layer.field));
     const known = values.filter((value) => value !== null);
     const top = values[0] !== null && values[0] !== undefined ? values[0] : known[0];
     const bottom =

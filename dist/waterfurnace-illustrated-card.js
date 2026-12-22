@@ -5989,7 +5989,7 @@ const CARD_STYLES = `
 @media (prefers-reduced-motion:reduce) {.geo-schematic * {animation-play-state:paused!important}}
 
 .geo-unknown .hpfc-pipe { stroke-dasharray: 3 5; }
-.geo-static * {animation-play-state:paused !important;}
+.geo-static *, .hpfc-stage-offscreen * {animation-play-state:paused !important;}
 :host { display: block; }
 ha-card { overflow: hidden; padding: 10px 8px 6px; }
 ha-card.hpfc-has-title { padding-top: 4px; }
@@ -6438,6 +6438,9 @@ class HeatpumpFlowCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._scene = null;
     this._hass = undefined;
+    this._stageObserver = null;
+    this._renderFrame = null;
+    this._zoomFrame = null;
     this._language = undefined;
     this._watched = { entities: new Set(), attributes: new Map() };
     this._signature = null;
@@ -6490,11 +6493,36 @@ class HeatpumpFlowCard extends HTMLElement {
       this._render();
       return;
     }
+    this._observeStage();
     // Re-measure text once the card is actually laid out.
     this._update();
   }
 
+  _observeStage() {
+    if (!this.isConnected || !this._stage || this._stageObserver || typeof IntersectionObserver !== "function") return;
+    // Zoom moves the stage into an overlay. Follow the drawing in either location.
+    const stage = this._stage;
+    this._stageObserver = new IntersectionObserver((entries, observer) => {
+      if (observer !== this._stageObserver || !entries.length) return;
+      stage.classList.toggle("hpfc-stage-offscreen", !entries[entries.length - 1].isIntersecting);
+    });
+    this._stageObserver.observe(stage);
+  }
+
+  _stopStageUpdates() {
+    if (this._stageObserver) {
+      this._stageObserver.disconnect();
+      this._stageObserver = null;
+      this._stage.classList.remove("hpfc-stage-offscreen");
+    }
+    if (this._renderFrame !== null) {
+      window.cancelAnimationFrame(this._renderFrame);
+      this._renderFrame = null;
+    }
+  }
+
   _render() {
+    this._stopStageUpdates();
     this.closeZoom();
     const root = this.shadowRoot;
     this._control = null;
@@ -6536,8 +6564,12 @@ class HeatpumpFlowCard extends HTMLElement {
     if (this._config.zoom !== false) this._stage.appendChild(this._buildZoomButton());
     card.appendChild(this._stage);
     this._update();
-    if (typeof window.requestAnimationFrame === "function") {
-      window.requestAnimationFrame(() => this._update());
+    this._observeStage();
+    if (this.isConnected && typeof window.requestAnimationFrame === "function") {
+      this._renderFrame = window.requestAnimationFrame(() => {
+        this._renderFrame = null;
+        this._update();
+      });
     }
   }
 
@@ -6811,14 +6843,22 @@ class HeatpumpFlowCard extends HTMLElement {
       shell.scrollLeft = Math.max(0, (shell.scrollWidth - shell.clientWidth) / 2);
       shell.scrollTop = Math.max(0, (shell.scrollHeight - shell.clientHeight) / 2);
     };
-    if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(centre);
-    else centre();
+    if (typeof window.requestAnimationFrame === "function") {
+      this._zoomFrame = window.requestAnimationFrame(() => {
+        this._zoomFrame = null;
+        centre();
+      });
+    } else centre();
     this._labelZoomButton();
     if (this._zoomButton) this._zoomButton.focus();
   }
 
   closeZoom() {
     if (!this._zoomHost) return;
+    if (this._zoomFrame !== null) {
+      window.cancelAnimationFrame(this._zoomFrame);
+      this._zoomFrame = null;
+    }
     document.removeEventListener("keydown", this._onZoomKey);
     window.removeEventListener("resize", this._onZoomResize);
     if (window.screen && window.screen.orientation) {
@@ -6854,6 +6894,7 @@ class HeatpumpFlowCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._stopStageUpdates();
     this.closeZoom();
   }
 
